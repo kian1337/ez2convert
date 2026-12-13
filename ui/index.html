@@ -1,0 +1,116 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Ez2Convert</title>
+<style>
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;padding:16px;height:100vh;display:flex;flex-direction:column;gap:12px;background:#14161b;color:#e8eaed;font:14px -apple-system,BlinkMacSystemFont,sans-serif}
+#drop{border:2px dashed #3a4050;border-radius:12px;padding:22px 12px;text-align:center;color:#9aa3b2;transition:.15s}
+#drop.over{border-color:#6ea8fe;color:#6ea8fe;background:#1a2030}
+.bar{display:flex;gap:8px}
+select{flex:1;background:#1d2028;color:#e8eaed;border:1px solid #333948;border-radius:8px;padding:9px 10px;font-size:14px}
+button.main{background:#3b82f6;color:#fff;border:0;border-radius:8px;padding:9px 18px;font-size:14px;cursor:pointer}
+button.ghost{background:none;border:1px solid #333948;color:#9aa3b2;border-radius:8px;padding:9px 12px;font-size:14px;cursor:pointer}
+button.ghost:hover:not(:disabled){color:#ff6b6b;border-color:#ff6b6b}
+button:disabled,select:disabled{opacity:.5;cursor:default}
+#tube{position:relative;height:20px;border-radius:10px;background:#1d2028;border:1px solid #333948;overflow:hidden}
+#fill{height:100%;width:0;background:linear-gradient(#34d399,#16a34a);border-radius:10px;transition:width .15s ease-out}
+#fill.err{background:linear-gradient(#f87171,#dc2626)}
+#pct{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:600;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.6)}
+#status{color:#9aa3b2;white-space:pre-wrap;font-size:13px}
+#status:empty{display:none}
+#list{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:6px}
+.row{display:flex;align-items:center;gap:8px;background:#1d2028;border-radius:8px;padding:6px 6px 6px 10px}
+.row span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.x{background:none;border:0;color:#9aa3b2;font-size:18px;line-height:1;width:26px;height:26px;border-radius:6px;cursor:pointer}
+.x:hover:not(:disabled){background:#2b2f3a;color:#ff6b6b}
+</style></head><body>
+<div id="drop">Drop files here</div>
+<div class="bar">
+<select id="fmt"></select>
+<button class="ghost" id="clear" hidden>Clear</button>
+<button class="main" id="go">Convert</button>
+</div>
+<div id="tube" hidden><div id="fill"></div><div id="pct">0%</div></div>
+<div id="status"></div>
+<div id="list"></div>
+<script>
+const $=id=>document.getElementById(id);
+const KINDS={
+ img:["jpg","jpeg","png","webp","gif","bmp","tiff","tif","ico","heic","avif","jp2","pdf"],
+ aud:["mp3","wav","flac","aac","m4a","ogg","opus","aiff","wma","ac3"],
+ vid:["mp4","mov","mkv","avi","webm","wmv","flv","m4v","mpg","mpeg","3gp","ts","ogv"],
+ doc:["md","html","docx","txt","odt","epub","rtf","doc"],
+ sheet:["csv","xlsx"]
+};
+const TARGETS={
+ img:["jpg","png","webp","gif","bmp","tiff","ico","avif","jp2","pdf"],
+ aud:["mp3","wav","flac","aac","m4a","ogg","opus","aiff","wma","ac3"],
+ vid:["mp4","mkv","webm","mov","avi","wmv","flv","m4v","mpg","gif","mp3","wav","m4a"],
+ doc:["docx","html","txt","odt","rtf","doc","md","epub"],
+ sheet:["xlsx","csv"]
+};
+const LABELS={img:"Images",aud:"Audio",vid:"Video",doc:"Documents",sheet:"Spreadsheets"};
+const kindOf=p=>{const e=(p.split(".").pop()||"").toLowerCase();for(const k in KINDS)if(KINDS[k].includes(e))return k;return null};
+let files=[],busy=false,done=0,cur=0;
+function setBar(total){
+ const p=total?Math.min(1,(done+cur)/total):0;
+ $("fill").style.width=(p*100).toFixed(1)+"%";
+ $("pct").textContent=Math.round(p*100)+"%";
+}
+function resetBar(){done=0;cur=0;$("tube").hidden=true;$("fill").classList.remove("err");setBar(0)}
+function fillFormats(){
+ const sel=$("fmt"),prev=sel.value;
+ sel.innerHTML="";
+ const kinds=files.length?[kindOf(files[0])]:Object.keys(TARGETS);
+ for(const k of kinds){
+  const g=document.createElement("optgroup");g.label=LABELS[k];
+  for(const f of TARGETS[k]){const o=document.createElement("option");o.value=f;o.textContent=f.toUpperCase();g.appendChild(o)}
+  sel.appendChild(g);
+ }
+ if([...sel.options].some(o=>o.value===prev))sel.value=prev;
+}
+function render(){
+ const l=$("list");l.innerHTML="";
+ files.forEach((f,i)=>{
+  const r=document.createElement("div");r.className="row";
+  const n=document.createElement("span");n.textContent=f.split("/").pop();n.title=f;
+  const x=document.createElement("button");x.className="x";x.textContent="\u00d7";x.title="Remove";x.disabled=busy;
+  x.onclick=()=>{if(busy)return;files.splice(i,1);$("status").textContent="";resetBar();render()};
+  r.append(n,x);l.appendChild(r);
+ });
+ $("drop").textContent=files.length?"Drop here to replace":"Drop files here";
+ $("clear").hidden=!files.length;
+ $("clear").disabled=busy;$("fmt").disabled=busy;$("go").disabled=busy;
+ fillFormats();
+}
+function setFiles(paths){
+ if(busy)return;
+ const kinds=new Set(paths.map(kindOf));
+ if(kinds.has(null)){$("status").textContent="Unsupported file type.";return}
+ if(kinds.size>1){$("status").textContent="Drop files of the same type.";return}
+ files=paths;$("status").textContent="";resetBar();render();
+}
+$("clear").onclick=()=>{if(busy)return;files=[];$("status").textContent="";resetBar();render()};
+const ev=window.__TAURI__.event;
+ev.listen("tauri://drag-enter",()=>$("drop").classList.add("over"));
+ev.listen("tauri://drag-leave",()=>$("drop").classList.remove("over"));
+ev.listen("tauri://drag-drop",e=>{$("drop").classList.remove("over");setFiles(e.payload.paths)});
+ev.listen("progress",e=>{if(busy){cur=Number(e.payload)||0;setBar(batch.length)}});
+let batch=[];
+$("go").onclick=async()=>{
+ if(busy)return;
+ if(!files.length){$("status").textContent="Drop files first.";return}
+ batch=[...files];busy=true;resetBar();$("tube").hidden=false;$("status").textContent="";render();setBar(batch.length);
+ const errs=[],ext=$("fmt").value;
+ for(const f of batch){
+  cur=0;
+  try{await window.__TAURI__.core.invoke("convert",{path:f,ext})}
+  catch(err){errs.push(f.split("/").pop()+": "+err)}
+  done++;cur=0;setBar(batch.length);
+ }
+ if(errs.length)$("fill").classList.add("err");
+ $("status").textContent=errs.length?errs.join("\n"):"Done. Saved next to the originals.";
+ busy=false;render();
+};
+render();
+</script></body></html>
